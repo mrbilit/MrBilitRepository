@@ -24,6 +24,8 @@ namespace MrBilit.Repository.Caching.MemoryCache
 
         public T? GetValueOrDefault(string key)
         {
+            var cache = Volatile.Read(ref _cache);
+
             if (_cache == null)
             {
                 throw new InvalidOperationException("Memory map cache is not intialized yet.");
@@ -31,25 +33,29 @@ namespace MrBilit.Repository.Caching.MemoryCache
             return _cache.GetValueOrDefault(key);
         }
 
-        public ValueTask InitAsync(IEnumerable<T> values)
-        {
-            _cache ??= new ConcurrentDictionary<string, T>();
-            _cache.Clear();
-            foreach (var value in values)
-            {
-                var key = _keySelector(value);
-                if ((!string.IsNullOrEmpty(key)))
-                {
-                    _cache.AddOrUpdate(key, _ => value, (_, _) => value);
-                }
-            }
-
-            return ValueTask.CompletedTask;
-        }
-
         public async ValueTask ResyncAsync(IEnumerable<T> values)
         {
             await InitAsync(values);
         }
+
+        public ValueTask InitAsync(IEnumerable<T> values)
+        {
+            var newCache = new ConcurrentDictionary<string, T>();
+
+            foreach (var value in values)
+            {
+                var key = _keySelector(value);
+
+                if (!string.IsNullOrEmpty(key))
+                {
+                    newCache.AddOrUpdate(key, value, (_, _) => value);
+                }
+            }
+
+            Interlocked.Exchange(ref _cache, newCache);
+
+            return ValueTask.CompletedTask;
+        }
+
     }
 }
